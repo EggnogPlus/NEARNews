@@ -1,0 +1,245 @@
+use near_sdk::store::LookupMap;
+use near_sdk::json_types::{U128, U64};
+use near_sdk::{
+    env, near, near_bindgen, AccountId, BorshStorageKey,
+    NearToken, PanicOnDefault,
+};
+
+#[near(serializers = [borsh])]
+#[derive(BorshStorageKey)]
+pub enum StorageKey {
+    Stories,
+    Reputation,
+    Balance,
+}
+
+#[near(serializers = [borsh, json])]
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum PostStatus {
+    Pending,
+    Accepted,
+    Rejected,
+}
+
+#[near(serializers = [json, borsh])]
+pub struct StoryUpdate {
+    pub user_id: AccountId,
+    pub created_at: U64,
+    pub status: PostStatus,
+    pub update_description: String,
+    pub file_link: String,
+    pub upvotes: U64,
+    pub downvotes: U64,
+}
+
+#[near(serializers = [json, borsh])]
+pub struct Story {
+    pub story_id: u64,
+    pub updates: Vec<StoryUpdate>,
+
+    pub user_id: AccountId,
+    pub created_at: U64,
+    pub status: PostStatus,
+    pub story_description: String,
+    pub file_link: String,
+    pub upvotes: U64,
+    pub downvotes: U64,
+}
+
+#[near(contract_state)]
+#[derive(PanicOnDefault)]
+pub struct NEARNewsContract {
+    pub admin: AccountId,
+    pub next_story_id: u64,
+    pub stories: LookupMap<u64, Story>,
+    pub reputation: LookupMap<AccountId, U64>,
+    pub balance: LookupMap<AccountId, U128>,
+    pub region: String,
+    pub expiration: U64,
+    pub stake: NearToken,
+}
+
+#[near_bindgen]
+impl NEARNewsContract {
+    #[init]
+    pub fn new_news_region(admin: Option<AccountId>, region: String, expiration: U64, stake: NearToken) -> Self {
+        let actual_admin = admin.unwrap_or_else(|| env::predecessor_account_id());
+        Self {
+            admin: actual_admin,
+            next_story_id: 0,
+            stories: LookupMap::new(StorageKey::Stories),
+            reputation: LookupMap::new(StorageKey::Reputation),
+            balance: LookupMap::new(StorageKey::Balance),
+            region,
+            expiration,
+            stake,
+        }
+    }
+
+    fn validate_pay(&self) {
+        let attached_funds: NearToken = env::attached_deposit();
+        assert!(
+            attached_funds.as_near() >= self.stake.as_near(),
+            "You must attach at least the set stake amount as a security deposit to post."
+        );
+    }
+
+    /// ...also returns rep.
+    fn validate_user(&mut self) -> U64 {
+        let caller = env::predecessor_account_id();
+
+        if let Some(score) = self.reputation.get(&caller) {
+            *score
+        } else {
+            let base_score = U64(10);
+            self.reputation.insert(caller, base_score);
+            base_score
+        }
+    }
+
+    fn validate_admin(&self) {
+        assert_eq!(
+            env::predecessor_account_id(),
+            self.admin,
+            "You must be admin to perform this action."
+        );
+    }
+
+    /// Returns true if the story's interactive window is still open
+    fn is_story_active(&self, story: &Story) -> bool {
+        let current_time = env::block_timestamp_ms();
+        let expiration_time = story.created_at.0 + self.expiration.0;
+        current_time <= expiration_time
+    }
+
+    /// Enforces that an action can only happen while the story is open
+    fn assert_story_is_active(&self, story: &Story) {
+        assert!(
+            self.is_story_active(story),
+            "This timeline has expired! Interactive window is closed."
+        );
+    }
+
+    pub fn create_story(&mut self, description: String, file_link: String) -> u64 {
+        self.validate_user();
+        self.validate_pay();
+
+        let story_id = self.next_story_id;
+        let new_story = Story {
+            story_id,
+            user_id: env::predecessor_account_id(),
+            status: PostStatus::Pending,
+            story_description: description,
+            file_link,
+            upvotes: U64(0),
+            downvotes: U64(0),
+            created_at: U64::from(env::block_timestamp_ms()),
+            updates: Vec::new(),
+        };
+
+        self.stories.insert(story_id, new_story);
+        self.next_story_id += 1;
+
+        story_id
+    }
+
+    pub fn create_update(&mut self, story_id: u64, update_description: String, file_link: String) {
+        self.validate_user();
+        self.validate_pay();
+
+        let mut story = self.stories.get_mut(&story_id)
+            .expect("Story layout target not found matching that ID");
+
+        self.assert_story_active(&story);
+
+        let new_update = StoryUpdate {
+            user_id: env::predecessor_account_id(),
+            created_at: U64::from(env::block_timestamp_ms()),
+            status: PostStatus::Pending,
+            update_description,
+            file_link,
+            upvotes: U64(0),
+            downvotes: U64(0),
+        };
+
+        story.updates.push(new_update);
+    }
+
+    pub fn vote_story(&mut self, story_id: u64, vote_true: bool) {
+        let reputation = self.validate_user();
+
+        let mut story = self.stories.get_mut(&story_id)
+            .expect("Story target not found matching that ID");
+
+        self.assert_story_active(&story);
+
+        if vote_true {
+            story.upvotes.0 += reputation.0;
+        } else {
+            story.downvotes.0 += reputation.0;
+        }
+    }
+
+    pub fn vote_update(&mut self, story_id: u64, update_index: usize, vote_true: bool) {
+        let reputation = self.validate_user();
+
+        let mut story = self.stories.get_mut(&story_id)
+            .expect("Story target not found");
+
+        self.assert_story_is_active(&story);
+
+        let update = story.updates.get_mut(update_index)
+            .expect("Update index out of bounds");
+
+        if vote_true {
+            update.upvotes.0 += reputation.0;
+        } else {
+            update.downvotes.0 += reputation.0;
+        }
+    }
+
+
+    pub fn jje_story(&mut self, story_id: u64) {
+        let mut story = self.stories.get_mut(&story_id)
+            .expect("Story target not found matching that ID");
+
+        assert!(
+            !self.is_story_active(&story),
+            "Cannot settle this timeline; voting is still open!"
+        );
+
+        assert_eq!(story.status, PostStatus::Accepted, "Cannot judge an already judged story!");
+
+        if story.downvotes.0 > story.upvotes.0 {
+            self.stories.remove(&story_id);
+        } else {
+            story.status = PostStatus::Accepted;
+        }
+    }
+
+    pub fn jje_update(&mut self, story_id: u64, update_index: usize) {
+        let mut story = self.stories.get_mut(&story_id)
+            .expect("Story target not found matching that ID");
+
+        // assert!(
+        //     !self.is_story_active(&story),
+        //     "Cannot clean updates; the timeline voting window is still open!"
+        // );
+
+        let mut update = story.updates.get_mut(update_index)
+            .expect("Update index not found inside this story timeline");
+
+        assert_eq!(update.status, PostStatus::Accepted, "Cannot judge an already judged update!");
+
+        // assert!(
+        //     update.downvotes.0 > update.upvotes.0,
+        //     "Cannot remove this update; the community has not verified it as false."
+        // );
+
+        if update.downvotes.0 > update.upvotes.0 {
+            story.updates.remove(update_index);
+        } else {
+            update.status = PostStatus::Accepted;
+        }
+    }
+}
