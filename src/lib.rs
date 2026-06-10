@@ -46,6 +46,23 @@ pub struct Story {
     pub downvotes: U64,
 }
 
+impl Story {
+    /// Returns true if the story's interactive window is still open
+    pub fn is_active(&self, expiration_ms: u64) -> bool {
+        let current_time = env::block_timestamp_ms();
+        let expiration_time = self.created_at.0 + expiration_ms;
+        current_time <= expiration_time
+    }
+
+    /// Enforces that an action can only happen while the story is open
+    pub fn assert_active(&self, expiration_ms: u64) {
+        assert!(
+            self.is_active(expiration_ms),
+            "This timeline has expired! Interactive window is closed."
+        );
+    }
+}
+
 #[near(contract_state)]
 #[derive(PanicOnDefault)]
 pub struct NEARNewsContract {
@@ -105,20 +122,21 @@ impl NEARNewsContract {
         );
     }
 
-    /// Returns true if the story's interactive window is still open
-    fn is_story_active(&self, story: &Story) -> bool {
-        let current_time = env::block_timestamp_ms();
-        let expiration_time = story.created_at.0 + self.expiration.0;
-        current_time <= expiration_time
-    }
-
-    /// Enforces that an action can only happen while the story is open
-    fn assert_story_is_active(&self, story: &Story) {
-        assert!(
-            self.is_story_active(story),
-            "This timeline has expired! Interactive window is closed."
-        );
-    }
+    /// Move logic to actual Story
+    // /// Returns true if the story's interactive window is still open
+    // fn is_story_active(&self, story: &Story) -> bool {
+    //     let current_time = env::block_timestamp_ms();
+    //     let expiration_time = story.created_at.0 + self.expiration.0;
+    //     current_time <= expiration_time
+    // }
+    //
+    // /// Enforces that an action can only happen while the story is open
+    // fn assert_story_active(&self, story: &Story) {
+    //     assert!(
+    //         self.is_story_active(story),
+    //         "This timeline has expired! Interactive window is closed."
+    //     );
+    // }
 
     pub fn create_story(&mut self, description: String, file_link: String) -> u64 {
         self.validate_user();
@@ -150,7 +168,8 @@ impl NEARNewsContract {
         let mut story = self.stories.get_mut(&story_id)
             .expect("Story layout target not found matching that ID");
 
-        self.assert_story_active(&story);
+        // self.assert_story_active(&story);
+        story.assert_active(self.expiration.0);
 
         let new_update = StoryUpdate {
             user_id: env::predecessor_account_id(),
@@ -171,7 +190,8 @@ impl NEARNewsContract {
         let mut story = self.stories.get_mut(&story_id)
             .expect("Story target not found matching that ID");
 
-        self.assert_story_active(&story);
+        // self.assert_story_active(&story);
+        story.assert_active(self.expiration.0);
 
         if vote_true {
             story.upvotes.0 += reputation.0;
@@ -186,7 +206,8 @@ impl NEARNewsContract {
         let mut story = self.stories.get_mut(&story_id)
             .expect("Story target not found");
 
-        self.assert_story_is_active(&story);
+        // self.assert_story_active(&story);
+        story.assert_active(self.expiration.0);
 
         let update = story.updates.get_mut(update_index)
             .expect("Update index out of bounds");
@@ -199,12 +220,13 @@ impl NEARNewsContract {
     }
 
 
+    /// Judge, Jury, Execute Story.
     pub fn jje_story(&mut self, story_id: u64) {
         let mut story = self.stories.get_mut(&story_id)
             .expect("Story target not found matching that ID");
 
         assert!(
-            !self.is_story_active(&story),
+            !story.is_active(self.expiration.0),
             "Cannot settle this timeline; voting is still open!"
         );
 
@@ -217,24 +239,16 @@ impl NEARNewsContract {
         }
     }
 
+    /// Judge, Jury, Execute Story Update.
     pub fn jje_update(&mut self, story_id: u64, update_index: usize) {
         let mut story = self.stories.get_mut(&story_id)
             .expect("Story target not found matching that ID");
 
-        // assert!(
-        //     !self.is_story_active(&story),
-        //     "Cannot clean updates; the timeline voting window is still open!"
-        // );
 
         let mut update = story.updates.get_mut(update_index)
             .expect("Update index not found inside this story timeline");
 
         assert_eq!(update.status, PostStatus::Accepted, "Cannot judge an already judged update!");
-
-        // assert!(
-        //     update.downvotes.0 > update.upvotes.0,
-        //     "Cannot remove this update; the community has not verified it as false."
-        // );
 
         if update.downvotes.0 > update.upvotes.0 {
             story.updates.remove(update_index);

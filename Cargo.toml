@@ -7,7 +7,7 @@ edition = "2024"
 crate-type = ["cdylib"]
 
 [dependencies]
-near-sdk = "5.26.1"
+near-sdk = "5.28.0"
 
 [profile.release]
 codegen-units = 1
