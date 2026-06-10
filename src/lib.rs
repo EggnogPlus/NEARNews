@@ -165,7 +165,7 @@ impl NEARNewsContract {
         self.validate_user();
         self.validate_pay();
 
-        let mut story = self.stories.get_mut(&story_id)
+        let story = self.stories.get_mut(&story_id)
             .expect("Story layout target not found matching that ID");
 
         // self.assert_story_active(&story);
@@ -187,7 +187,7 @@ impl NEARNewsContract {
     pub fn vote_story(&mut self, story_id: u64, vote_true: bool) {
         let reputation = self.validate_user();
 
-        let mut story = self.stories.get_mut(&story_id)
+        let story = self.stories.get_mut(&story_id)
             .expect("Story target not found matching that ID");
 
         // self.assert_story_active(&story);
@@ -203,7 +203,7 @@ impl NEARNewsContract {
     pub fn vote_update(&mut self, story_id: u64, update_index: usize, vote_true: bool) {
         let reputation = self.validate_user();
 
-        let mut story = self.stories.get_mut(&story_id)
+        let story = self.stories.get_mut(&story_id)
             .expect("Story target not found");
 
         // self.assert_story_active(&story);
@@ -222,7 +222,7 @@ impl NEARNewsContract {
 
     /// Judge, Jury, Execute Story.
     pub fn jje_story(&mut self, story_id: u64) {
-        let mut story = self.stories.get_mut(&story_id)
+        let story = self.stories.get_mut(&story_id)
             .expect("Story target not found matching that ID");
 
         assert!(
@@ -241,11 +241,11 @@ impl NEARNewsContract {
 
     /// Judge, Jury, Execute Story Update.
     pub fn jje_update(&mut self, story_id: u64, update_index: usize) {
-        let mut story = self.stories.get_mut(&story_id)
+        let story = self.stories.get_mut(&story_id)
             .expect("Story target not found matching that ID");
 
 
-        let mut update = story.updates.get_mut(update_index)
+        let update = story.updates.get_mut(update_index)
             .expect("Update index not found inside this story timeline");
 
         assert_eq!(update.status, PostStatus::Accepted, "Cannot judge an already judged update!");
