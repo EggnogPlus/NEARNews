@@ -12,6 +12,7 @@ checksum = "fe438c63458706e03479442743baae6c88256498e6431708f6dfc520a26515d3"
 name = "NEARNews"
 version = "0.1.0"
 dependencies = [
+ "near-contract-standards",
  "near-sdk",
 ]
 
@@ -502,6 +503,15 @@ checksum = "702dbca982e748975658812c7be2ca53211f454137486f98f6cf768934e2cb29"
 dependencies = [
  "borsh",
  "serde",
+]
+
+[[package]]
+name = "near-contract-standards"
+version = "5.28.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "db64af2ad16dea47458de1d85748255bbfb8a08fc57d1f51efe11f99752b5b52"
+dependencies = [
+ "near-sdk",
 ]
 
 [[package]]

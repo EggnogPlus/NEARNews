@@ -1,14 +1,16 @@
+use std::cmp::min;
 use near_sdk::store::LookupMap;
 use near_sdk::json_types::{U128, U64};
 use near_sdk::{
     env, near, near_bindgen, AccountId, BorshStorageKey,
-    NearToken, PanicOnDefault,
+    NearToken, PanicOnDefault, ext_contract,
 };
 
-/* test commands
+//region Test commands
+/*
 
 # Create Contract
-near contract call-function as-transaction nearnews.obarclay.testnet new_news_region \
+near contract call-function as-transaction nearnews.obarclay.testnet new \
   json-args '{"admin": "obarclay.testnet", "region": "Global", "expiration": "86400000", "stake": "10000000000000000000000"}' \
   prepaid-gas '100.0 Tgas' \
   attached-deposit '0 NEAR' \
@@ -27,17 +29,40 @@ near contract call-function as-transaction nearnews.obarclay.testnet create_stor
   sign-with-keychain \
   send
 
- */
 
-/* Re-deploy contract
-cargo near buid
-near deploy $CONTRACT_ID target/near/NEARNews.wasm
-*/
 
-/* See transactions
+# Re-deploy contract
+cargo near build
+near deploy nearnews.obarclay.testnet target/near/NEARNews.wasm
+
+
+# See transactions
 https://testnet.nearblocks.io/txns/<Transaction ID>
-*/
 
+
+#See Story
+near contract call-function as-read-only nearnews.obarclay.testnet get_story json-args '{"story_id": 0}' network-config testnet
+
+ */
+//endregion
+
+
+/// Token: NNT - "NEARNews Token"
+/// Account: nnftoken.obarclay.testnet
+#[ext_contract(ext_ft)]
+trait NNFToken {
+    fn ft_transfer(
+        &mut self,
+        receiver_id: AccountId,
+        amount: U128,
+    );
+
+    fn ft_mint(
+        &mut self,
+        account_id: AccountId,
+        amount: U128,
+    );
+}
 
 #[near(serializers = [borsh])]
 #[derive(BorshStorageKey)]
@@ -58,6 +83,7 @@ pub enum PostStatus {
 }
 
 #[near(serializers = [json, borsh])]
+#[derive(Clone)]
 pub struct StoryUpdate {
     pub user_id: AccountId,
     pub created_at: U64,
@@ -69,7 +95,7 @@ pub struct StoryUpdate {
 }
 
 impl StoryUpdate {
-    /// Returns true if the story update's interactive window is still open
+    /// Returns true if the story update's interactive window is still open IN TERMS OF ACTUAL TIME
     pub fn is_active(&self, expiration_ms: u64) -> bool {
         let current_time = env::block_timestamp_ms();
         let expiration_time = self.created_at.0 + expiration_ms;
@@ -77,6 +103,7 @@ impl StoryUpdate {
     }
 }
 #[near(serializers = [json, borsh])]
+#[derive(Clone)]
 pub struct Story {
     pub story_id: u64,
     pub updates: Vec<StoryUpdate>,
@@ -117,15 +144,101 @@ pub struct NEARNewsContract {
     pub balance: LookupMap<AccountId, U128>,
     pub region: String,
     pub expiration: U64,
-    pub stake: NearToken,
+
+    pub nnt_contract_id: AccountId,
+    pub nnt_stake_amount: U128,
+
     pub user_story_votes: LookupMap<AccountId, Vec<u64>>,
     pub user_update_votes: LookupMap<AccountId, Vec<(u64, usize)>>,
 }
 
 #[near_bindgen]
 impl NEARNewsContract {
+
+    /// NEP-141 callback implementation.
+    pub fn ft_on_transfer(&mut self, sender_id: AccountId, amount: U128, msg: String, ) -> U128 {
+
+        assert_eq!(env::predecessor_account_id(), self.nnt_contract_id, "Only the official token contract can call this.");
+        assert!(amount.0 >= self.nnt_stake_amount.0, "Insufficient tokens attached for staking.");
+
+        // story or update
+        if msg.starts_with("create_story:") {
+            // expected format: "create_story:description|file_link"
+            let inner_msg = msg.strip_prefix("create_story:").unwrap();
+            let parts: Vec<&str> = inner_msg.split('|').collect();
+            assert_eq!(parts.len(), 2, "Invalid message formatting. Use 'create_story:desc|link'");
+
+            let description = parts[0].to_string();
+            let file_link = parts[1].to_string();
+
+            // Call our internal logic (modified to track the explicit sender)
+            self.create_story(sender_id, description, file_link);
+
+        } else if msg.starts_with("create_update:") {
+            // Expected format: "create_update:story_id|description|file_link"
+            let inner_msg = msg.strip_prefix("create_update:").unwrap();
+            let parts: Vec<&str> = inner_msg.split('|').collect();
+            assert_eq!(parts.len(), 3, "Invalid message formatting. Use 'create_update:id|desc|link'");
+
+            let story_id: u64 = parts[0].parse().expect("Invalid story ID integer.");
+            let description = parts[1].to_string();
+            let file_link = parts[2].to_string();
+
+            self.create_update(sender_id, story_id, description, file_link);
+
+        } else {
+            env::panic_str("Unknown action type provided in the transfer message.");
+        }
+
+        // Return 0 to indicate all tokens were successfully processed and consumed by the contract
+        U128(0)
+    }
+
+    //region CREATE
+    fn create_story(&mut self, caller: AccountId, description: String, file_link: String) -> u64 {
+        self.validate_caller(caller.clone());
+
+        let story_id = self.next_story_id;
+        let new_story = Story {
+            story_id,
+            user_id: caller,
+            status: PostStatus::Pending,
+            story_description: description,
+            file_link,
+            upvotes: U64(0),
+            downvotes: U64(0),
+            created_at: U64::from(env::block_timestamp_ms()),
+            updates: Vec::new(),
+        };
+
+        self.stories.insert(story_id, new_story);
+        self.next_story_id += 1;
+
+        story_id
+    }
+    fn create_update(&mut self, caller: AccountId, story_id: u64, update_description: String, file_link: String) {
+        self.validate_caller(caller.clone());
+
+        let story = self.stories.get_mut(&story_id)
+            .expect("Story layout target not found matching that ID");
+
+        story.assert_active(self.expiration.0);
+
+        let new_update = StoryUpdate {
+            user_id: caller,
+            created_at: U64::from(env::block_timestamp_ms()),
+            status: PostStatus::Pending,
+            update_description,
+            file_link,
+            upvotes: U64(0),
+            downvotes: U64(0),
+        };
+
+        story.updates.push(new_update);
+    }
+
     #[init]
-    pub fn new_news_region(admin: Option<AccountId>, region: String, expiration: U64, stake: NearToken) -> Self {
+    pub fn new(admin: Option<AccountId>, region: String, expiration: U64, nnt_contract_id: AccountId, nnt_stake_amount: U128) -> Self {
         let actual_admin = admin.unwrap_or_else(|| env::predecessor_account_id());
         Self {
             admin: actual_admin,
@@ -135,24 +248,25 @@ impl NEARNewsContract {
             balance: LookupMap::new(StorageKey::Balance),
             region,
             expiration,
-            stake,
-            user_story_votes: LookupMap::new(StorageKey::UserStoryVotes),   // Initialize
-            user_update_votes: LookupMap::new(StorageKey::UserUpdateVotes), // Initialize
+            nnt_contract_id,
+            nnt_stake_amount,
+            user_story_votes: LookupMap::new(StorageKey::UserStoryVotes),
+            user_update_votes: LookupMap::new(StorageKey::UserUpdateVotes),
         }
     }
 
-    fn validate_pay(&self) {
-        let attached_funds: NearToken = env::attached_deposit();
-        assert!(
-            attached_funds.as_near() >= self.stake.as_near(),
-            "You must attach at least the set stake amount as a security deposit to post."
-        );
-    }
+    //endregion
+
+    //region VALIDATION
 
     /// ...also returns rep.
     fn validate_user(&mut self) -> U64 {
         let caller = env::predecessor_account_id();
+        self.validate_caller(caller)
+    }
 
+    /// ...also returns rep.
+    fn validate_caller(&mut self, caller: AccountId) -> U64 {
         if let Some(score) = self.reputation.get(&caller) {
             *score
         } else {
@@ -169,71 +283,9 @@ impl NEARNewsContract {
             "You must be admin to perform this action."
         );
     }
+    //endregion
 
-    /// Move logic to actual Story
-    // /// Returns true if the story's interactive window is still open
-    // fn is_story_active(&self, story: &Story) -> bool {
-    //     let current_time = env::block_timestamp_ms();
-    //     let expiration_time = story.created_at.0 + self.expiration.0;
-    //     current_time <= expiration_time
-    // }
-    //
-    // /// Enforces that an action can only happen while the story is open
-    // fn assert_story_active(&self, story: &Story) {
-    //     assert!(
-    //         self.is_story_active(story),
-    //         "This timeline has expired! Interactive window is closed."
-    //     );
-    // }
-
-    #[payable]
-    pub fn create_story(&mut self, description: String, file_link: String) -> u64 {
-        self.validate_user();
-        self.validate_pay();
-
-        let story_id = self.next_story_id;
-        let new_story = Story {
-            story_id,
-            user_id: env::predecessor_account_id(),
-            status: PostStatus::Pending,
-            story_description: description,
-            file_link,
-            upvotes: U64(0),
-            downvotes: U64(0),
-            created_at: U64::from(env::block_timestamp_ms()),
-            updates: Vec::new(),
-        };
-
-        self.stories.insert(story_id, new_story);
-        self.next_story_id += 1;
-
-        story_id
-    }
-
-    #[payable]
-    pub fn create_update(&mut self, story_id: u64, update_description: String, file_link: String) {
-        self.validate_user();
-        self.validate_pay();
-
-        let story = self.stories.get_mut(&story_id)
-            .expect("Story layout target not found matching that ID");
-
-        // self.assert_story_active(&story);
-        story.assert_active(self.expiration.0);
-
-        let new_update = StoryUpdate {
-            user_id: env::predecessor_account_id(),
-            created_at: U64::from(env::block_timestamp_ms()),
-            status: PostStatus::Pending,
-            update_description,
-            file_link,
-            upvotes: U64(0),
-            downvotes: U64(0),
-        };
-
-        story.updates.push(new_update);
-    }
-
+    //region VOTE
     pub fn vote_story(&mut self, story_id: u64, vote_true: bool) {
         let caller = env::predecessor_account_id();
         let reputation = self.validate_user();
@@ -288,7 +340,35 @@ impl NEARNewsContract {
         voted_updates.push((story_id, update_index));
         self.user_update_votes.insert(caller, voted_updates);
     }
+    //endregion
 
+    //region GET
+    pub fn get_story(&self, story_id: u64) -> Option<Story> {
+        self.stories.get(&story_id).cloned()
+    }
+
+    pub fn get_update(&self, story_id: u64, update_index: usize) -> StoryUpdate {
+        let story = self.get_story(story_id).expect("Story does not exist");
+        story.updates.get(update_index).expect("Update index out of bounds").clone()
+    }
+
+    //endregion
+
+    //region SET
+    pub fn set_expiration_time(&mut self, new_time: U64) {
+        self.validate_admin();
+        self.expiration = new_time;
+    }
+
+    pub fn set_stake_amount(&mut self, new_stake: U128) {
+        self.validate_admin();
+        self.nnt_stake_amount = new_stake;
+    }
+
+
+    //endregion
+
+    //region Judge, Jury, Execute.
 
     /// Judge, Jury, Execute Story.
     /// (Have to manually close a "finished" story as stateless timing...)
@@ -297,12 +377,25 @@ impl NEARNewsContract {
             .expect("Story target not found matching that ID");
 
         assert!(!story.is_active(self.expiration.0), "Cannot settle this story; voting is still open!");
-        assert_eq!(story.status, PostStatus::Accepted, "Cannot judge an already judged story!");
+        assert_eq!(story.status, PostStatus::Pending, "Cannot judge an already judged story!");
 
         if story.downvotes.0 > story.upvotes.0 {
+            story.status = PostStatus::Rejected;
             self.stories.remove(&story_id);
         } else {
             story.status = PostStatus::Accepted;
+
+            let original_stake = self.nnt_stake_amount.0;
+            let bonus = original_stake / 2;
+            let total_reward = min(U128(original_stake + bonus), U128(1000)); // max out at 1000 paid back (limited to 1bn tokens)
+
+            ext_ft::ext(self.nnt_contract_id.clone())
+                .with_static_gas(near_sdk::Gas::from_tgas(15)) // Allocate 15 Tgas for the transfer
+                .with_attached_deposit(NearToken::from_yoctonear(1)) // Crucial: 1 yoctoNEAR required for security
+                .ft_transfer(
+                    story.user_id.clone(),
+                    total_reward,
+                );
         }
     }
 
@@ -315,13 +408,52 @@ impl NEARNewsContract {
         let update = story.updates.get_mut(update_index)
             .expect("Update index not found inside this story timeline");
 
-        assert!(update.is_active(self.expiration.0), "Cannot settle this update; voting is still open!");
-        assert_eq!(update.status, PostStatus::Accepted, "Cannot judge an already judged update!");
+        assert!(!update.is_active(self.expiration.0), "Cannot settle this update; voting is still open!");
+        assert_eq!(update.status, PostStatus::Pending, "Cannot judge an already judged update!");
 
         if update.downvotes.0 > update.upvotes.0 {
-            story.updates.remove(update_index);
+            // story.updates.remove(update_index);
+            update.status = PostStatus::Rejected;
         } else {
             update.status = PostStatus::Accepted;
+
+            let original_stake = self.nnt_stake_amount.0;
+            let bonus = original_stake / 2;
+            let total_reward = min(U128(original_stake + bonus), U128(1000)); // max out at 1000 paid back (limited to 1bn tokens)
+
+            // Cross-Contract Call: Pay out the user from vault balance
+            ext_ft::ext(self.nnt_contract_id.clone())
+                .with_static_gas(near_sdk::Gas::from_tgas(15)) // Allocate 15 Tgas for the transfer
+                .with_attached_deposit(NearToken::from_yoctonear(1)) // Crucial: 1 yoctoNEAR required for security
+                .ft_transfer(
+                    story.user_id.clone(),
+                    total_reward,
+                );
         }
     }
+
+    //endregion
+
+    //region DEBUG COMMANDS ONLY
+    /// near contract call-function as-transaction nearnews.obarclay.testnet delete_story json-args '{"story_id": 0}' send
+    pub fn delete_story(&mut self, story_id: u64) {
+        // This permanently removes the story from blockchain storage
+        let removed = self.stories.remove(&story_id);
+
+        assert!(removed.is_some(), "Could not delete: Story ID not found!");
+    }
+    pub fn delete_update(&mut self, story_id: u64, update_index: usize) {
+        let story = self.stories.get_mut(&story_id)
+            .expect("Could not delete: Story ID not found!");
+
+        assert!(
+            update_index < story.updates.len(),
+            "Could not delete: Update index out of bounds!"
+        );
+
+        // This removes the update and shifts all subsequent updates down by 1 index.
+        story.updates.remove(update_index);
+    }
+
+    //endregion
 }
