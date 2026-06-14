@@ -1,10 +1,7 @@
 use std::cmp::min;
 use near_sdk::store::LookupMap;
 use near_sdk::json_types::{U128, U64};
-use near_sdk::{
-    env, near, near_bindgen, AccountId, BorshStorageKey,
-    NearToken, PanicOnDefault, ext_contract,
-};
+use near_sdk::{env, near, near_bindgen, AccountId, BorshStorageKey, NearToken, PanicOnDefault, ext_contract, PromiseResult, PromiseOrValue};
 
 //region Test commands
 /*
@@ -47,6 +44,7 @@ near contract call-function as-read-only nearnews.obarclay.testnet get_story jso
 //endregion
 
 
+// region ext_contract
 /// Token: NNT - "NEARNews Token"
 /// Account: nnftoken.obarclay.testnet
 #[ext_contract(ext_ft)]
@@ -56,14 +54,15 @@ trait NNFToken {
         receiver_id: AccountId,
         amount: U128,
     );
-
-    fn ft_mint(
-        &mut self,
-        account_id: AccountId,
-        amount: U128,
-    );
 }
 
+#[ext_contract(ext_self)]
+trait SelfCallbacks {
+    fn ft_story_transfer_callback(&mut self, story_id: u64, original_status: PostStatus);
+    fn ft_update_transfer_callback(&mut self, story_id: u64, update_index: usize, original_status: PostStatus);
+}
+//endregion
+//region StorageKey, PostStatus
 #[near(serializers = [borsh])]
 #[derive(BorshStorageKey)]
 pub enum StorageKey {
@@ -81,7 +80,8 @@ pub enum PostStatus {
     Accepted,
     Rejected,
 }
-
+//endregion
+//region StoryUpdate
 #[near(serializers = [json, borsh])]
 #[derive(Clone)]
 pub struct StoryUpdate {
@@ -102,6 +102,8 @@ impl StoryUpdate {
         current_time <= expiration_time
     }
 }
+//endregion
+//region Story
 #[near(serializers = [json, borsh])]
 #[derive(Clone)]
 pub struct Story {
@@ -133,6 +135,7 @@ impl Story {
         );
     }
 }
+//endregion
 
 #[near(contract_state)]
 #[derive(PanicOnDefault)]
@@ -155,6 +158,7 @@ pub struct NEARNewsContract {
 #[near_bindgen]
 impl NEARNewsContract {
 
+    //region NN TOKEN
     /// NEP-141 callback implementation.
     pub fn ft_on_transfer(&mut self, sender_id: AccountId, amount: U128, msg: String, ) -> U128 {
 
@@ -193,6 +197,8 @@ impl NEARNewsContract {
         // Return 0 to indicate all tokens were successfully processed and consumed by the contract
         U128(0)
     }
+
+    //endregion
 
     //region CREATE
     fn create_story(&mut self, caller: AccountId, description: String, file_link: String) -> u64 {
@@ -368,11 +374,11 @@ impl NEARNewsContract {
 
     //endregion
 
-    //region Judge, Jury, Execute.
+    //region JUDGE, JURY, EXECUTE.
 
     /// Judge, Jury, Execute Story.
     /// (Have to manually close a "finished" story as stateless timing...)
-    pub fn jje_story(&mut self, story_id: u64) {
+    pub fn jje_story(&mut self, story_id: u64) -> PromiseOrValue<()> {
         let story = self.stories.get_mut(&story_id)
             .expect("Story target not found matching that ID");
 
@@ -381,27 +387,33 @@ impl NEARNewsContract {
 
         if story.downvotes.0 > story.upvotes.0 {
             story.status = PostStatus::Rejected;
-            self.stories.remove(&story_id);
+            PromiseOrValue::Value(())
+            // self.stories.remove(&story_id);
         } else {
             story.status = PostStatus::Accepted;
 
             let original_stake = self.nnt_stake_amount.0;
             let bonus = original_stake / 2;
-            let total_reward = min(U128(original_stake + bonus), U128(1000)); // max out at 1000 paid back (limited to 1bn tokens)
+            let total_reward = min(U128(original_stake + bonus), U128(1000000000)); // max out at 1000 NNT paid back (limited to 1bn tokens)
 
-            ext_ft::ext(self.nnt_contract_id.clone())
-                .with_static_gas(near_sdk::Gas::from_tgas(15)) // Allocate 15 Tgas for the transfer
-                .with_attached_deposit(NearToken::from_yoctonear(1)) // Crucial: 1 yoctoNEAR required for security
+            let promise = ext_ft::ext(self.nnt_contract_id.clone())
+                .with_static_gas(near_sdk::Gas::from_tgas(15))
+                .with_attached_deposit(NearToken::from_yoctonear(1))
                 .ft_transfer(
                     story.user_id.clone(),
                     total_reward,
-                );
+                ).then(
+                ext_self::ext(env::current_account_id())
+                    .with_static_gas(near_sdk::Gas::from_tgas(5))
+                    .ft_story_transfer_callback(story_id, PostStatus::Pending)
+            );
+            PromiseOrValue::Promise(promise)
         }
     }
 
     /// Judge, Jury, Execute Story Update.
     /// (Have to manually close a "finished" story as stateless timing...)
-    pub fn jje_update(&mut self, story_id: u64, update_index: usize) {
+    pub fn jje_update(&mut self, story_id: u64, update_index: usize) -> PromiseOrValue<()> {
         let story = self.stories.get_mut(&story_id)
             .expect("Story target not found matching that ID");
 
@@ -414,21 +426,61 @@ impl NEARNewsContract {
         if update.downvotes.0 > update.upvotes.0 {
             // story.updates.remove(update_index);
             update.status = PostStatus::Rejected;
+            PromiseOrValue::Value(())
         } else {
             update.status = PostStatus::Accepted;
 
             let original_stake = self.nnt_stake_amount.0;
             let bonus = original_stake / 2;
-            let total_reward = min(U128(original_stake + bonus), U128(1000)); // max out at 1000 paid back (limited to 1bn tokens)
+            let total_reward = min(U128(original_stake + bonus), U128(1000000000)); // max out at 1000 NNT paid back (limited to 1bn tokens)
 
             // Cross-Contract Call: Pay out the user from vault balance
-            ext_ft::ext(self.nnt_contract_id.clone())
-                .with_static_gas(near_sdk::Gas::from_tgas(15)) // Allocate 15 Tgas for the transfer
-                .with_attached_deposit(NearToken::from_yoctonear(1)) // Crucial: 1 yoctoNEAR required for security
+            let promise = ext_ft::ext(self.nnt_contract_id.clone())
+                .with_static_gas(near_sdk::Gas::from_tgas(15))
+                .with_attached_deposit(NearToken::from_yoctonear(1))
                 .ft_transfer(
-                    story.user_id.clone(),
+                    update.user_id.clone(),
                     total_reward,
-                );
+                ).then(
+                ext_self::ext(env::current_account_id())
+                    .with_static_gas(near_sdk::Gas::from_tgas(5))
+                    .ft_update_transfer_callback(story_id, update_index, PostStatus::Pending)
+            );
+
+            PromiseOrValue::Promise(promise)
+        }
+    }
+
+    //endregion
+
+    //region CALLBACK
+    #[private]
+    pub fn ft_story_transfer_callback(&mut self, story_id: u64, original_status: PostStatus) {
+        match env::promise_result(0) {
+            PromiseResult::Successful(_) => {
+                env::log_str("SUCCESS: Token reward transfer completed successfully.");
+            }
+            PromiseResult::Failed => {
+                let story = self.stories.get_mut(&story_id).unwrap();
+                story.status = original_status;
+
+                env::log_str("CRITICAL: Token reward transfer failed. Story status reverted.");
+            }
+        }
+    }
+
+    #[private]
+    pub fn ft_update_transfer_callback(&mut self, story_id: u64, update_index: usize, original_status: PostStatus) {
+        match env::promise_result(0) {
+            PromiseResult::Successful(_) => {
+                env::log_str("SUCCESS: Token reward transfer completed successfully.");
+            }
+            PromiseResult::Failed => {
+                let update = self.stories.get_mut(&story_id).unwrap().updates.get_mut(update_index).unwrap();
+                update.status = original_status;
+
+                env::log_str("CRITICAL: Token reward transfer failed. Update status reverted.");
+            }
         }
     }
 
