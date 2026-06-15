@@ -8,7 +8,7 @@ use near_sdk::{env, near, near_bindgen, AccountId, BorshStorageKey, NearToken, P
 
 # Create Contract
 near contract call-function as-transaction nearnews.obarclay.testnet new \
-  json-args '{"admin": "obarclay.testnet", "expiration": "600000", "nnt_contract_id": "nnftoken.obarclay.testnet", "nnt_stake_amount": "100"}' \
+  json-args '{"admin": "obarclay.testnet", "expiration": "600000", "nnt_contract_id": "nnftoken.obarclay.testnet", "nnt_stake_amount": "10"}' \
   prepaid-gas '100.0 Tgas' \
   attached-deposit '0 NEAR' \
   sign-as obarclay.testnet \
@@ -20,7 +20,7 @@ near contract call-function as-transaction nearnews.obarclay.testnet new \
 near contract call-function as-transaction nnftoken.obarclay.testnet ft_transfer_call \
   json-args '{
     "receiver_id": "nearnews.obarclay.testnet",
-    "amount": "100",
+    "amount": "10000000",
     "msg": "create_story:Breaking test story!|https://link.com"
   }' \
   prepaid-gas '100.0 Tgas' \
@@ -34,7 +34,7 @@ near contract call-function as-transaction nnftoken.obarclay.testnet ft_transfer
 near contract call-function as-transaction nnftoken.obarclay.testnet ft_transfer_call \
   json-args '{
     "receiver_id": "nearnews.obarclay.testnet",
-    "amount": "100",
+    "amount": "10",
     "msg": "create_update:0|My update description|https://example.com/update.png"
   }' \
   prepaid-gas '100.0 Tgas' \
@@ -249,7 +249,6 @@ impl NEARNewsContract {
     //region NN TOKEN
     /// NEP-141 callback implementation.
     pub fn ft_on_transfer(&mut self, sender_id: AccountId, amount: U128, msg: String, ) -> U128 {
-
         assert_eq!(env::predecessor_account_id(), self.nnt_contract_id, "Only the official token contract can call this.");
         assert!(amount.0 >= self.nnt_stake_amount.0, "Insufficient tokens attached for staking.");
 
@@ -287,7 +286,7 @@ impl NEARNewsContract {
     }
 
     fn to_token_amount(amount: u128) -> U128 {
-        U128(amount * 10u128.pow(24))
+        U128(amount * 10u128.pow(6))
     }
 
     //endregion
@@ -345,7 +344,7 @@ impl NEARNewsContract {
             balance: LookupMap::new(StorageKey::Balance),
             expiration,
             nnt_contract_id,
-            nnt_stake_amount: U128(nnt_stake_amount.0 * 10u128.pow(24)), // takes in human value then converts to yocto
+            nnt_stake_amount: Self::to_token_amount(u128::from(nnt_stake_amount)), // takes in human value then converts to yocto
             user_story_votes: LookupMap::new(StorageKey::UserStoryVotes),
             user_update_votes: LookupMap::new(StorageKey::UserUpdateVotes),
         }

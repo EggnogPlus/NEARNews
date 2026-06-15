@@ -11,43 +11,63 @@ export let selector: WalletSelector
 let modal: WalletSelectorModal
 
 
-async function viewCall(methodName: any, args: any) {
+async function viewCall(methodName: string, args: object) {
     const provider = new providers.JsonRpcProvider({ url: RPC_URL })
-    const result = await provider.query({
+    const result = await provider.query<any>({
         request_type: 'call_function',
         account_id: NEARNEWS_CONTRACT_ID,
         method_name: methodName,
-        args_base64: btoa(JSON.stringify(args)), // base64 encode the args
+        args_base64: btoa(JSON.stringify(args)),
         finality: 'final',
     })
-
-    return JSON.parse(Buffer.from(result.block_hash).toString())
+    // result.result is a Uint8Array of bytes, decode it properly
+    return JSON.parse(new TextDecoder().decode(new Uint8Array(result.result)))
 }
 
-// Use
-// const story = await viewCall('get_story', { story_id: 0 })
-
-
-
-async function changeCall(methodName: any, args: any) {
-    const wallet = await selector.wallet() // get the connected wallet
-    await wallet.signAndSendTransaction({
-        receiverId: NEARNEWS_CONTRACT_ID,
+async function changeCall(methodName: string, args: object, deposit: string = '0', contractId: string = NEARNEWS_CONTRACT_ID) {
+    const wallet = await selector.wallet()
+    return await wallet.signAndSendTransaction({
+        receiverId: contractId,
         actions: [{
-            type: 'FunctionCall' as const,
+            type: 'FunctionCall',
             params: {
                 methodName,
                 args,
-                gas: '200000000000000',
-                deposit: '0',
+                gas: '100000000000000',
+                deposit,
             }
         }]
     })
 }
 
 // Use
+// const story = await viewCall('get_story', { story_id: 0 })
 // await changeCall('vote_story', { story_id: 0, vote_true: true })
 
+export async function getStory(storyId: number) {
+    return await viewCall('get_story', { story_id: storyId })
+}
+
+export async function voteStory(storyId: number, voteTrue: boolean) {
+    return await changeCall('vote_story', { story_id: storyId, vote_true: voteTrue })
+}
+
+export async function judgeStory(storyId: number) {
+    return await changeCall('jje_story', { story_id: storyId })
+}
+
+export async function createStory(description: string, fileLink: string) {
+    return await changeCall(
+        'ft_transfer_call',
+        {
+            receiver_id: NEARNEWS_CONTRACT_ID,
+            amount: '10000000',   // 10 NNT with 6 decimals
+            msg: `create_story:${description}|${fileLink}`
+        },
+        '1',        // 1 yoctoNEAR required by NEP-141
+        NNT_CONTRACT_ID  // call the token contract, not nearnews
+    )
+}
 
 
 export async function initWallet() {
