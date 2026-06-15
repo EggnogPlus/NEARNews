@@ -286,6 +286,10 @@ impl NEARNewsContract {
         U128(0)
     }
 
+    fn to_token_amount(amount: u128) -> U128 {
+        U128(amount * 10u128.pow(24))
+    }
+
     //endregion
 
     //region CREATE
@@ -341,7 +345,7 @@ impl NEARNewsContract {
             balance: LookupMap::new(StorageKey::Balance),
             expiration,
             nnt_contract_id,
-            nnt_stake_amount,
+            nnt_stake_amount: U128(nnt_stake_amount.0 * 10u128.pow(24)), // takes in human value then converts to yocto
             user_story_votes: LookupMap::new(StorageKey::UserStoryVotes),
             user_update_votes: LookupMap::new(StorageKey::UserUpdateVotes),
         }
@@ -454,7 +458,7 @@ impl NEARNewsContract {
 
     pub fn set_stake_amount(&mut self, new_stake: U128) {
         self.validate_admin();
-        self.nnt_stake_amount = new_stake;
+        self.nnt_stake_amount = Self::to_token_amount(new_stake.0);
     }
 
     fn change_reputation(&mut self, user: AccountId, amount: u64, increase: bool) {
@@ -483,7 +487,7 @@ impl NEARNewsContract {
             let user = story.user_id.clone();
             let old_rep = self.reputation.get(&user).map(|r| r.0).unwrap_or(0);
             let stake = self.nnt_stake_amount.0;
-            let reward = min(U128(stake + stake / 2), U128(1000));
+            let reward = min(U128(stake + stake / 2), Self::to_token_amount(1000)); // max out at 1000 actual tokens
 
             story.status = if outcome { PostStatus::Rejected } else { PostStatus::Accepted };
 
@@ -525,7 +529,7 @@ impl NEARNewsContract {
             let user = update.user_id.clone();
             let old_rep = self.reputation.get(&user).map(|r| r.0).unwrap_or(0);
             let stake = self.nnt_stake_amount.0;
-            let reward = min(U128(stake + stake / 2), U128(1000));
+            let reward = min(U128(stake + stake / 2), Self::to_token_amount(1000)); // max out at 1000 actual tokens
 
             update.status = if outcome { PostStatus::Rejected } else { PostStatus::Accepted };
 
