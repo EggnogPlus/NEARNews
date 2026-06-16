@@ -2,7 +2,7 @@ use std::cmp::{min};
 use near_sdk::store::LookupMap;
 use near_sdk::json_types::{U128, U64};
 use near_sdk::{env, near, near_bindgen, AccountId, BorshStorageKey, NearToken, PanicOnDefault, ext_contract, PromiseResult, PromiseOrValue};
-
+use near_sdk::borsh::object_length;
 //region Test commands
 /*
 
@@ -445,6 +445,30 @@ impl NEARNewsContract {
     pub fn get_update(&self, story_id: u64, update_index: usize) -> StoryUpdate {
         let story = self.get_story(story_id).expect("Story does not exist");
         story.updates.get(update_index).expect("Update index out of bounds").clone()
+    }
+
+    /// Get the (max) 10 stories in increments of 10
+    /// e.g. 0 = latest 0-9 stories, 1 = 10-19, 2 = 20-29 etc...
+    pub fn get_latest_stories(&self, page_index: u8) -> Vec<Story> {
+        let total = self.next_story_id;
+        let page_size: u64 = 10;
+        let offset = page_index as u64 * page_size;
+
+        if offset >= total {
+            return vec![];
+        }
+
+        let start = total - 1 - offset;
+        let end = if start + 1 >= page_size { start + 1 - page_size } else { 0 };
+
+        (end..=start)
+            .rev()
+            .filter_map(|id| self.stories.get(&id).cloned())
+            .collect()
+    }
+
+    pub fn get_number_stories(&self) -> u64 {
+        self.next_story_id
     }
 
     //endregion

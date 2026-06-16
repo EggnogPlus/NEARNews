@@ -69,6 +69,10 @@ export async function createStory(description: string, fileLink: string) {
     )
 }
 
+export async function getLatestStories(page_index: number) {
+    return await viewCall('get_latest_stories', { page_index })
+}
+
 
 export async function initWallet() {
     selector = await setupWalletSelector({
