@@ -48,6 +48,11 @@ export async function getStory(storyId: number) {
     return await viewCall('get_story', { story_id: storyId })
 }
 
+export async function getAdminId(): Promise<string> {
+    // something like "obarclay.testnet"
+    return await viewCall('get_admin', {})
+}
+
 export async function voteStory(storyId: number, voteTrue: boolean) {
     return await changeCall('vote_story', { story_id: storyId, vote_true: voteTrue })
 }
@@ -65,15 +70,30 @@ export async function judgeUpdate(storyId: number, updateIndex: number) {
 }
 
 export async function createStory(description: string, fileLink: string) {
+    const stake_amount = await viewCall("get_stake_amount", {})
     return await changeCall(
         'ft_transfer_call',
         {
             receiver_id: NEARNEWS_CONTRACT_ID,
-            amount: '10000000',   // 10 NNT with 6 decimals
+            amount: stake_amount.toString(),   // always stake min amount
             msg: `create_story:${description}|${fileLink}`
         },
-        '1',        // 1 yoctoNEAR required by NEP-141
-        NNT_CONTRACT_ID  // call the token contract, not nearnews
+        '1',
+        NNT_CONTRACT_ID
+    )
+}
+
+export async function createUpdate(storyId: number, description: string, fileLink: string) {
+    const stake_amount = await viewCall("get_stake_amount", {})
+    return await changeCall(
+        'ft_transfer_call',
+        {
+            receiver_id: NEARNEWS_CONTRACT_ID,
+            amount: stake_amount.toString(), // always stake min amount
+            msg: `create_update:${storyId}|${description}|${fileLink}`
+        },
+        '1',
+        NNT_CONTRACT_ID
     )
 }
 
@@ -81,10 +101,19 @@ export async function getLatestStories(page_index: number) {
     return await viewCall('get_latest_stories', { page_index })
 }
 
+export async function setExpirationTime(expirationMs: number) {
+    return await changeCall('set_expiration_time', { new_time: expirationMs.toString() })
+}
+
+export async function setStakeAmount(newStake: number) {
+    return await changeCall('set_stake_amount', { new_stake: newStake.toString() })
+}
+
 
 export async function initWallet() {
     selector = await setupWalletSelector({
         network: NETWORK_ID,
+        relayerUrl: RPC_URL,
         modules: [setupMeteorWallet()], // which wallets to offer
     })
 

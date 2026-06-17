@@ -13,6 +13,11 @@ import {
     judgeStory,
     voteUpdate,
     judgeUpdate,
+    createStory,
+    createUpdate,
+    getAdminId,
+    setExpirationTime,
+    setStakeAmount
 } from './wallet'
 
 export type PostStatus = 'Pending' | 'Accepted' | 'Rejected'
@@ -44,6 +49,7 @@ export interface Story {
 type DetailView =
     | { type: 'story'; storyId: number }
     | { type: 'update'; storyId: number; updateIndex: number }
+    | { type: 'post'; storyId: number | null }
 
 // Maximum number of timeline dots shown on a card before we truncate to "+N more"
 const MAX_TIMELINE_DOTS = 6
@@ -62,8 +68,7 @@ function StatusPill({ status }: { status: PostStatus }) {
     return <span className={`status-pill ${cls}`}>{status}</span>
 }
 
-// The timeline shows the story's own post as the first dot, then each update in order.
-// Capped at MAX_TIMELINE_DOTS — the most recent dots win, since they're most relevant.
+
 function StoryTimeline({ story }: { story: Story }) {
     const allDots: PostStatus[] = [story.status, ...story.updates.map(u => u.status)]
     const overflow = allDots.length - MAX_TIMELINE_DOTS
@@ -110,8 +115,6 @@ function StoryCard({ story, onOpen }: { story: Story; onOpen: (id: number) => vo
     )
 }
 
-// Shared header used by both the story detail and the update detail —
-// back arrow on the left (same glyph as pagination), close button on the right.
 function DetailHeader({ onBack, onClose }: { onBack: (() => void) | null; onClose: () => void }) {
     return (
         <div className="detail-nav-row">
@@ -125,20 +128,13 @@ function DetailHeader({ onBack, onClose }: { onBack: (() => void) | null; onClos
     )
 }
 
-function StoryDetail({
-                         story,
-                         isVoting,
-                         onVote,
-                         onSettle,
-                         onOpenUpdate,
-                         onBack,
-                         onClose,
-                     }: {
+function StoryDetail({story, isVoting, onVote, onSettle, onOpenUpdate, onOpenPost, onBack, onClose,}: {
     story: Story
     isVoting: boolean
     onVote: (upvote: boolean) => void
     onSettle: () => void
     onOpenUpdate: (updateIndex: number) => void
+    onOpenPost: (storyID: number) => void
     onBack: (() => void) | null
     onClose: () => void
 }) {
@@ -179,6 +175,12 @@ function StoryDetail({
                         </button>
                     </div>
                 )}
+
+                <div className="action-row" style={{ marginTop: '10px' }}>
+                    <button className="btn btn-primary" onClick={() => onOpenPost(story.story_id)}>
+                        + Add Update
+                    </button>
+                </div>
 
                 {story.updates.length > 0 && (
                     <div className="updates-section">
@@ -263,6 +265,133 @@ function UpdateDetail({story, updateIndex, isVoting, onVote, onSettle, onBack, o
     )
 }
 
+interface PostModalProps {
+    onClose: () => void
+    onBack?: (() => void) | null
+    story?: Story
+    onSubmit: (data: { type: 'story' | 'update'; storyId?: number; description: string; fileLink: string }) => Promise<void>
+}
+
+function PostModal({ onClose, onBack, story, onSubmit }: PostModalProps) {
+    // If a story is provided, it's strictly an update for that story.
+    const [isStory, setIsStory] = useState<boolean>(!story)
+    const [storyIdInput, setStoryIdInput] = useState<string>(story ? story.story_id.toString() : '')
+    const [description, setDescription] = useState<string>('')
+    const [fileLink, setFileLink] = useState<string>('')
+    const [isSubmitting, setIsSubmitting] = useState<boolean>(false)
+
+    const handleSubmit = async (e: React.FormEvent) => {
+        e.preventDefault()
+        if (!description.trim()) return alert('Description is required!')
+
+        const targetStoryId = !isStory ? parseInt(storyIdInput, 10) : undefined
+        if (!isStory && isNaN(targetStoryId!)) {
+            return alert('Please enter a valid Story ID!')
+        }
+
+        try {
+            setIsSubmitting(true)
+            await onSubmit({
+                type: isStory ? 'story' : 'update',
+                storyId: targetStoryId,
+                description,
+                fileLink,
+            })
+            onClose()
+        } catch (err) {
+            console.error('Submission failed', err)
+        } finally {
+            setIsSubmitting(false)
+        }
+    }
+
+    return (
+        <div className="detail-overlay" onClick={onClose}>
+            <div className="detail-panel" onClick={(e) => e.stopPropagation()}>
+                <DetailHeader onBack={onBack || null} onClose={onClose} />
+
+                <div className="story-card-top">
+                    <span className="dashboard-title-text">
+                        {story ? `Add Update to #${story.story_id}` : isStory ? 'Submit New Story' : 'Submit Timeline Update'}
+                    </span>
+                </div>
+
+                {/* Only display the toggle if no specific contextual story was passed down */}
+                {!story && (
+                    <div className="toggle-container" style={{ margin: '1rem 0', display: 'flex', gap: '10px' }}>
+                        <button
+                            type="button"
+                            className={`btn ${isStory ? 'btn-primary' : ''}`}
+                            onClick={() => setIsStory(true)}
+                        >
+                            Standalone Story
+                        </button>
+                        <button
+                            type="button"
+                            className={`btn ${!isStory ? 'btn-primary' : ''}`}
+                            onClick={() => setIsStory(false)}
+                        >
+                            Update Existing Story
+                        </button>
+                    </div>
+                )}
+
+                <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '15px', marginTop: '1rem' }}>
+
+                    {/* Ask for Story ID if user toggled to Update on an open/unbounded modal */}
+                    {!isStory && !story && (
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}>
+                            <label style={{ fontWeight: 'bold', fontSize: '0.9rem' }}>Target Story ID</label>
+                            <input
+                                type="number"
+                                className="input-field"
+                                placeholder="e.g. 0"
+                                value={storyIdInput}
+                                onChange={(e) => setStoryIdInput(e.target.value)}
+                                required
+                            />
+                        </div>
+                    )}
+
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}>
+                        <label style={{ fontWeight: 'bold', fontSize: '0.9rem' }}>Description</label>
+                        <textarea
+                            className="input-field"
+                            style={{ minHeight: '100px', resize: 'vertical' }}
+                            placeholder={isStory ? "What's the breaking news story?..." : "What is the update on this timeline?..."}
+                            value={description}
+                            onChange={(e) => setDescription(e.target.value)}
+                            required
+                        />
+                    </div>
+
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}>
+                        <label style={{ fontWeight: 'bold', fontSize: '0.9rem' }}>Attached File Link (Optional)</label>
+                        <input
+                            type="url"
+                            className="input-field"
+                            placeholder="https://example.com/evidence.pdf"
+                            value={fileLink}
+                            onChange={(e) => setFileLink(e.target.value)}
+                        />
+                    </div>
+
+                    <div className="action-row" style={{ marginTop: '1rem' }}>
+                        <button
+                            type="submit"
+                            className="btn btn-primary"
+                            disabled={isSubmitting}
+                            style={{ width: '100%' }}
+                        >
+                            {isSubmitting ? 'Submitting to Chain...' : 'Submit Content'}
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    )
+}
+
 export function App() {
     const [accountId, setAccountId] = useState<string | null>(null)
     const [loading, setLoading] = useState<boolean>(true)
@@ -276,10 +405,50 @@ export function App() {
     const [selectedStory, setSelectedStory] = useState<Story | null>(null)
     const [isVoting, setIsVoting] = useState<boolean>(false)
 
+    const [isAdmin, setIsAdmin] = useState(false)
+    const [expInput, setExpInput] = useState<string>('')
+    const [stakeInput, setStakeInput] = useState<string>('')
+    const [isSubmittingAdmin, setIsSubmittingAdmin] = useState<boolean>(false)
+
     // Navigation stack — last entry is what's currently shown.
     // Empty stack = dashboard. [story] = story detail. [story, update] = update detail.
     const [viewStack, setViewStack] = useState<DetailView[]>([])
     const currentView = viewStack.length > 0 ? viewStack[viewStack.length - 1] : null
+
+
+    const checkAdminStatus = useCallback(async (connectedAccountId: string) => {
+        try {
+            const adminId = await getAdminId()
+            // If the connected wallet matches the contract's admin, they are an admin!
+            setIsAdmin(adminId === connectedAccountId)
+        } catch (e) {
+            console.error('Failed to fetch admin status', e)
+            setIsAdmin(false)
+        }
+    }, [])
+
+    useEffect(() => {
+        initWallet().then(() => {
+            if (isSignedIn()) {
+                getAccountId().then((id) => {
+                    setAccountId(id)
+                    if (id) checkAdminStatus(id) // Check admin as soon as we know who is logged in
+                })
+            }
+
+            selector.store.observable.subscribe(async (state) => {
+                const id = state.accounts.length > 0 ? state.accounts[0].accountId : null
+                setAccountId(id)
+                if (id) {
+                    checkAdminStatus(id)
+                } else {
+                    setIsAdmin(false) // Reset if they disconnect
+                }
+            })
+
+            setLoading(false)
+        })
+    }, [checkAdminStatus])
 
     const refreshPage = useCallback(async () => {
         try {
@@ -337,6 +506,10 @@ export function App() {
     const openUpdate = (updateIndex: number) => {
         if (!currentView) return
         setViewStack(prev => [...prev, { type: 'update', storyId: currentView.storyId, updateIndex }])
+    }
+
+    const openPost = (storyId?: number) => {
+        setViewStack(prev => [...prev, { type: 'post', storyId: storyId }])
     }
 
     const goBack = () => {
@@ -399,6 +572,58 @@ export function App() {
         }
     }
 
+    const handleSubmitPost = async (data: { type: 'story' | 'update'; storyId?: number; description: string; fileLink: string }) => {
+        if (!accountId) {
+            alert('Please connect your wallet first!')
+            return
+        }
+
+        try {
+            if (data.type === 'story') {
+                await createStory(data.description, data.fileLink)
+            } else if (data.type === 'update' && data.storyId !== undefined) {
+                await createUpdate(data.storyId, data.description, data.fileLink)
+            }
+
+            // Refresh the UI to show the new content
+            await refreshPage()
+            if (selectedStoryId !== null) {
+                await refreshSelectedStory()
+            }
+        } catch (e) {
+            console.error('Submission failed', e)
+            alert('Transaction failed. Check the console for details.')
+        }
+    }
+
+    const handleAdminExpiration = async () => {
+        if (!expInput || isSubmittingAdmin) return
+        try {
+            setIsSubmittingAdmin(true)
+            await setExpirationTime(Number(expInput))
+            alert('Expiration updated successfully!')
+            setExpInput('')
+        } catch (err) {
+            console.error('Failed to set expiration:', err)
+        } finally {
+            setIsSubmittingAdmin(false)
+        }
+    }
+
+    const handleAdminStake = async () => {
+        if (!stakeInput || isSubmittingAdmin) return
+        try {
+            setIsSubmittingAdmin(true)
+            await setStakeAmount(Number(stakeInput))
+            alert('Stake requirement updated successfully!')
+            setStakeInput('')
+        } catch (err) {
+            console.error('Failed to set stake:', err)
+        } finally {
+            setIsSubmittingAdmin(false)
+        }
+    }
+
     if (loading) return <div className="empty-state">Connecting to NEAR Protocol…</div>
 
     return (
@@ -406,7 +631,54 @@ export function App() {
             <header className="dashboard-header">
                 <div className="dashboard-title">
                     <span className="dashboard-title-text">NEARNews</span>
+                    <button className="page-btn" onClick={() => openPost()}>+</button>
                 </div>
+
+                {isAdmin && (
+                    <div className="admin-topbar-panel">
+                        <span className="admin-panel-label">Admin</span>
+
+                        <div className="admin-input-group">
+                            <input
+                                type="number"
+                                min="1"
+                                className="admin-input-sleek"
+                                placeholder="Exp (ms)..."
+                                value={expInput}
+                                onChange={(e) => setExpInput(e.target.value)}
+                                onKeyDown={(e) => e.key === 'Enter' && handleAdminExpiration()}
+                                disabled={isSubmittingAdmin}
+                            />
+                            <button
+                                className="admin-submit-btn"
+                                onClick={handleAdminExpiration}
+                                disabled={isSubmittingAdmin}
+                            >
+                                ✓
+                            </button>
+                        </div>
+
+                        <div className="admin-input-group">
+                            <input
+                                type="number"
+                                min="1"
+                                className="admin-input-sleek"
+                                placeholder="Stake (NNT)..."
+                                value={stakeInput}
+                                onChange={(e) => setStakeInput(e.target.value)}
+                                onKeyDown={(e) => e.key === 'Enter' && handleAdminStake()}
+                                disabled={isSubmittingAdmin}
+                            />
+                            <button
+                                className="admin-submit-btn"
+                                onClick={handleAdminStake}
+                                disabled={isSubmittingAdmin}
+                            >
+                                ✓
+                            </button>
+                        </div>
+                    </div>
+                )}
 
                 <div className="dashboard-controls">
                     <div className="pagination">
@@ -457,6 +729,7 @@ export function App() {
                     onVote={handleVote}
                     onSettle={handleSettleStory}
                     onOpenUpdate={openUpdate}
+                    onOpenPost={openPost} /* <--- Add this line! */
                     onBack={viewStack.length > 1 ? goBack : null}
                     onClose={closeAll}
                 />
@@ -471,6 +744,15 @@ export function App() {
                     onSettle={handleSettleUpdate}
                     onBack={goBack}
                     onClose={closeAll}
+                />
+            )}
+
+            {currentView?.type === 'post' && (
+                <PostModal
+                    onClose={closeAll}
+                    onBack={viewStack.length > 1 ? goBack : null}
+                    onSubmit={handleSubmitPost}
+                    story={currentView.storyId !== null && currentView.storyId !== undefined ? selectedStory || undefined : undefined}
                 />
             )}
         </div>

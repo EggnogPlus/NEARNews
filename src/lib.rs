@@ -475,6 +475,10 @@ impl NEARNewsContract {
         self.next_story_id
     }
 
+    pub fn get_admin(&self) -> AccountId { self.admin.clone() }
+
+    pub fn get_stake_amount(&self) -> u128 { self.nnt_stake_amount.0 }
+
     //endregion
 
     //region SET

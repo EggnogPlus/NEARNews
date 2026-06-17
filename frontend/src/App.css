@@ -36,6 +36,12 @@ html, body, #root {
   }
 }
 
+.dashboard-title {
+  display: flex;
+  align-items: center; /* This centers them vertically so the text and button line up */
+  gap: 15px; /* Adds a nice space between the text and the button */
+}
+
 .dashboard-title-text {
   font-weight: 600;
   font-size: 1.1rem;
