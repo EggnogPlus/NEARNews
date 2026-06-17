@@ -11,11 +11,11 @@ People are motivated to post on NEARNews as the more correct posts you make, the
 
 ## Relevant Commands Used
 
-## Re-deploy contract
->cargo near build
-near deploy nearnews.obarclay.testnet target/near/NEARNews.wasm
-
 ### Create Contract
+>cargo near build non-reproducible-wasm
+ 
+>near deploy nearnews.obarclay.testnet target/near/NEARNews.wasm
+
 >near contract call-function as-transaction nearnews.obarclay.testnet new \
 json-args '{"admin": "obarclay.testnet", "expiration": "600000", "nnt_contract_id": "nnftoken.obarclay.testnet", "nnt_stake_amount": "10"}' \
 prepaid-gas '100.0 Tgas' \
@@ -25,7 +25,17 @@ network-config testnet \
 sign-with-keychain \
 send
 
-### Create New Story
+## Re-deploy contract
+>cargo near build
+
+>near deploy nearnews.obarclay.testnet target/near/NEARNews.wasm
+
+### Deploy frontend
+> cd frontend
+
+> npm run dev
+
+### Create New Story (direct func.)
 >near contract call-function as-transaction nnftoken.obarclay.testnet ft_transfer_call \
 json-args '{
 "receiver_id": "nearnews.obarclay.testnet",
@@ -39,9 +49,7 @@ network-config testnet \
 sign-with-keychain \
 send
 
-###
-
-### Mint FT
+### Create FT
 >near contract deploy $FT_CONTRACT_ID \
 use-global-account-id ft.globals.primitives.testnet \
 with-init-call new \
@@ -60,6 +68,7 @@ attached-deposit '0 NEAR' \
 network-config testnet \
 sign-with-keychain \
 send
+
 
 ...more commands in lib.rs
 
