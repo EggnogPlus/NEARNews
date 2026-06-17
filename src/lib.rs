@@ -265,8 +265,7 @@ impl NEARNewsContract {
 
             let description = parts[0].to_string();
             let file_link = parts[1].to_string();
-
-            // Call our internal logic (modified to track the explicit sender)
+            
             self.create_story(sender_id, description, file_link);
 
         } else if msg.starts_with("create_update:") {
@@ -284,8 +283,7 @@ impl NEARNewsContract {
         } else {
             env::panic_str("Unknown action type provided in the transfer message.");
         }
-
-        // Return 0 to indicate all tokens were successfully processed and consumed by the contract
+        
         U128(0)
     }
 

@@ -6,7 +6,7 @@ With NEARNews, I give back the vote of truth back to the people where anyone wit
 People are motivated to post on NEARNews as the more correct posts you make, the more NNT you receive and the more your reputation goes up. A user's reputation is how many votes a user has on an issue, this helps curve the impact of fake/bot or untrustworthy accounts skewing votes.
 
 
-![img.png](img.png)
+![img.png](docs/img.png)
 
 
 ## Relevant Commands Used
@@ -60,7 +60,8 @@ attached-deposit '0 NEAR' \
 network-config testnet \
 sign-with-keychain \
 send
-> 
+
+...more commands in lib.rs
 
 ## Common Issues
 

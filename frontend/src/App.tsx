@@ -45,14 +45,13 @@ export interface Story {
     downvotes: string
 }
 
-// A view is either the story detail, or a specific update within that story.
-// Kept as a stack so "back" always returns to wherever you came from.
+
 type DetailView =
     | { type: 'story'; storyId: number }
     | { type: 'update'; storyId: number; updateIndex: number }
     | { type: 'post'; storyId: number | null }
 
-// Maximum number of timeline dots shown on a card before we truncate to "+N more"
+
 const MAX_TIMELINE_DOTS = 6
 
 function statusDotColor(status: PostStatus): string {
@@ -786,8 +785,6 @@ function AppInner() {
     )
 }
 
-// Wrap in ToastProvider here so main.tsx doesn't need to change —
-// `App` is still the single exported entry point, just with toasts available inside.
 export function App() {
     return (
         <ToastProvider>

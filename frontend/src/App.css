@@ -56,7 +56,7 @@ html, body, #root {
   display: flex;
   align-items: center;
   align-self: center;
-  gap: 15px; /* Adds a nice space between the text and the button */
+  gap: 15px;
 }
 
 .dashboard-title-text {
@@ -215,7 +215,6 @@ html, body, #root {
   font-weight: 600;
   line-height: 1.4;
   color: #e6edf3;
-  /* clamp to 2 lines so cards stay equal height */
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
