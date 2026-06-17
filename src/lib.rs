@@ -84,7 +84,7 @@ near contract call-function as-transaction nearnews.obarclay.testnet jje_update 
   sign-with-keychain \
   send
 
-# Set Gas
+# Set Stake
 near contract call-function as-transaction nearnews.obarclay.testnet set_stake_amount \
   json-args '{"new_stake": "100"}' \
   prepaid-gas '30.0 Tgas' \
@@ -627,28 +627,6 @@ impl NEARNewsContract {
                 env::log_str("CRITICAL: Token reward transfer failed. Update status reverted.");
             }
         }
-    }
-
-    //endregion
-
-    //region DEBUG COMMANDS ONLY
-    pub fn delete_story(&mut self, story_id: u64) {
-        // This permanently removes the story from blockchain storage
-        let removed = self.stories.remove(&story_id);
-
-        assert!(removed.is_some(), "Could not delete: Story ID not found!");
-    }
-    pub fn delete_update(&mut self, story_id: u64, update_index: usize) {
-        let story = self.stories.get_mut(&story_id)
-            .expect("Could not delete: Story ID not found!");
-
-        assert!(
-            update_index < story.updates.len(),
-            "Could not delete: Update index out of bounds!"
-        );
-
-        // This removes the update and shifts all subsequent updates down by 1 index.
-        story.updates.remove(update_index);
     }
 
     //endregion

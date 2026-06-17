@@ -11,11 +11,11 @@ export let selector: WalletSelector
 let modal: WalletSelectorModal
 
 
-async function viewCall(methodName: string, args: object) {
+async function viewCall(methodName: string, args: object, contractId: string = NEARNEWS_CONTRACT_ID) {
     const provider = new providers.JsonRpcProvider({ url: RPC_URL })
     const result = await provider.query<any>({
         request_type: 'call_function',
-        account_id: NEARNEWS_CONTRACT_ID,
+        account_id: contractId,
         method_name: methodName,
         args_base64: btoa(JSON.stringify(args)),
         finality: 'final',
@@ -53,6 +53,23 @@ export async function getAdminId(): Promise<string> {
     return await viewCall('get_admin', {})
 }
 
+async function isStorageRegistered(accountId: string): Promise<boolean> {
+    const result = await viewCall('storage_balance_of', { account_id: accountId }, NNT_CONTRACT_ID)
+    return result !== null
+}
+
+export async function ensureStorageRegistered(accountId: string) {
+    const registered = await isStorageRegistered(accountId)
+    if (registered) return
+
+    await changeCall(
+        'storage_deposit',
+        { account_id: accountId },
+        '1250000000000000000000', // 0.00125 NEAR in yoctoNEAR — standard NEP-141 storage cost
+        NNT_CONTRACT_ID
+    )
+}
+
 export async function voteStory(storyId: number, voteTrue: boolean) {
     return await changeCall('vote_story', { story_id: storyId, vote_true: voteTrue })
 }
@@ -70,6 +87,9 @@ export async function judgeUpdate(storyId: number, updateIndex: number) {
 }
 
 export async function createStory(description: string, fileLink: string) {
+    const accountId = await getAccountId()
+    if (accountId) await ensureStorageRegistered(accountId)
+
     const stake_amount = await viewCall("get_stake_amount", {})
     return await changeCall(
         'ft_transfer_call',
@@ -84,6 +104,9 @@ export async function createStory(description: string, fileLink: string) {
 }
 
 export async function createUpdate(storyId: number, description: string, fileLink: string) {
+    const accountId = await getAccountId()
+    if (accountId) await ensureStorageRegistered(accountId)
+
     const stake_amount = await viewCall("get_stake_amount", {})
     return await changeCall(
         'ft_transfer_call',

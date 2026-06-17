@@ -54,7 +54,8 @@ html, body, #root {
 
 .dashboard-title {
   display: flex;
-  align-items: center; /* This centers them vertically so the text and button line up */
+  align-items: center;
+  align-self: center;
   gap: 15px; /* Adds a nice space between the text and the button */
 }
 
