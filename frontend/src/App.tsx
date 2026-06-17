@@ -11,6 +11,8 @@ import {
     getLatestStories,
     voteStory,
     judgeStory,
+    voteUpdate,
+    judgeUpdate,
 } from './wallet'
 
 export type PostStatus = 'Pending' | 'Accepted' | 'Rejected'
@@ -36,6 +38,12 @@ export interface Story {
     upvotes: string
     downvotes: string
 }
+
+// A view is either the story detail, or a specific update within that story.
+// Kept as a stack so "back" always returns to wherever you came from.
+type DetailView =
+    | { type: 'story'; storyId: number }
+    | { type: 'update'; storyId: number; updateIndex: number }
 
 // Maximum number of timeline dots shown on a card before we truncate to "+N more"
 const MAX_TIMELINE_DOTS = 6
@@ -102,23 +110,42 @@ function StoryCard({ story, onOpen }: { story: Story; onOpen: (id: number) => vo
     )
 }
 
+// Shared header used by both the story detail and the update detail —
+// back arrow on the left (same glyph as pagination), close button on the right.
+function DetailHeader({ onBack, onClose }: { onBack: (() => void) | null; onClose: () => void }) {
+    return (
+        <div className="detail-nav-row">
+            {onBack ? (
+                <button className="page-btn" onClick={onBack} aria-label="Back">‹</button>
+            ) : (
+                <span />
+            )}
+            <button className="detail-close" onClick={onClose} aria-label="Close">✕</button>
+        </div>
+    )
+}
+
 function StoryDetail({
                          story,
                          isVoting,
                          onVote,
                          onSettle,
+                         onOpenUpdate,
+                         onBack,
                          onClose,
                      }: {
     story: Story
     isVoting: boolean
     onVote: (upvote: boolean) => void
     onSettle: () => void
+    onOpenUpdate: (updateIndex: number) => void
+    onBack: (() => void) | null
     onClose: () => void
 }) {
     return (
         <div className="detail-overlay" onClick={onClose}>
             <div className="detail-panel" onClick={(e) => e.stopPropagation()}>
-                <button className="detail-close" onClick={onClose} aria-label="Close">✕</button>
+                <DetailHeader onBack={onBack} onClose={onClose} />
 
                 <div className="story-card-top">
                     <span className="story-index">#{story.story_id}</span>
@@ -157,11 +184,78 @@ function StoryDetail({
                     <div className="updates-section">
                         <h4>Timeline updates ({story.updates.length})</h4>
                         {story.updates.map((upd, idx) => (
-                            <div key={idx} className="update-item">
-                                <p style={{ margin: '4px 0' }}>{upd.update_description}</p>
-                                <small className="story-meta">Status: {upd.status} · By: {upd.user_id}</small>
+                            <div
+                                key={idx}
+                                className="update-item update-item-clickable"
+                                onClick={() => onOpenUpdate(idx)}
+                            >
+                                <div className="update-item-top">
+                                    <p className="update-item-desc">{upd.update_description}</p>
+                                    <StatusPill status={upd.status} />
+                                </div>
+                                <div className="update-item-bottom">
+                                    <small className="story-meta">By: {upd.user_id}</small>
+                                    <div className="vote-counts">
+                                        <span className="vote-up">▲ {upd.upvotes}</span>
+                                        <span className="vote-down">▼ {upd.downvotes}</span>
+                                    </div>
+                                </div>
                             </div>
                         ))}
+                    </div>
+                )}
+            </div>
+        </div>
+    )
+}
+
+function UpdateDetail({story, updateIndex, isVoting, onVote, onSettle, onBack, onClose,}: {
+    story: Story
+    updateIndex: number
+    isVoting: boolean
+    onVote: (upvote: boolean) => void
+    onSettle: () => void
+    onBack: (() => void) | null
+    onClose: () => void
+}) {
+    const update = story.updates[updateIndex]
+    if (!update) return null
+
+    return (
+        <div className="detail-overlay" onClick={onClose}>
+            <div className="detail-panel" onClick={(e) => e.stopPropagation()}>
+                <DetailHeader onBack={onBack} onClose={onClose} />
+
+                <div className="story-card-top">
+                    <span className="story-index">Update on #{story.story_id}</span>
+                    <StatusPill status={update.status} />
+                </div>
+
+                <h3 className="detail-title">{update.update_description}</h3>
+                <p className="story-card-author">{update.user_id}</p>
+
+                {update.file_link && (
+                    <p><a href={update.file_link} target="_blank" rel="noreferrer">View attached file ↗</a></p>
+                )}
+
+                <div className="story-card-footer" style={{ margin: '1rem 0' }}>
+                    <div className="vote-counts">
+                        <span className="vote-up">▲ Upvotes: {update.upvotes}</span>
+                        <span className="vote-down">▼ Downvotes: {update.downvotes}</span>
+                    </div>
+                </div>
+
+                {update.status === 'Pending' && (
+                    <div className="action-row">
+                        <button className="btn btn-upvote" disabled={isVoting} onClick={() => onVote(true)}>
+                            Upvote
+                        </button>
+                        <button className="btn btn-downvote" disabled={isVoting} onClick={() => onVote(false)}>
+                            Downvote
+                        </button>
+                        <button className="btn btn-settle" onClick={onSettle}>
+                            Judge update
+                        </button>
                     </div>
                 )}
             </div>
@@ -182,6 +276,11 @@ export function App() {
     const [selectedStory, setSelectedStory] = useState<Story | null>(null)
     const [isVoting, setIsVoting] = useState<boolean>(false)
 
+    // Navigation stack — last entry is what's currently shown.
+    // Empty stack = dashboard. [story] = story detail. [story, update] = update detail.
+    const [viewStack, setViewStack] = useState<DetailView[]>([])
+    const currentView = viewStack.length > 0 ? viewStack[viewStack.length - 1] : null
+
     const refreshPage = useCallback(async () => {
         try {
             setLoadingPage(true)
@@ -199,14 +298,15 @@ export function App() {
     }, [pageIndex])
 
     const refreshSelectedStory = useCallback(async () => {
-        if (selectedStoryId === null) return
+        if (!currentView) return
         try {
-            const story = await getStory(selectedStoryId)
+            const story = await getStory(currentView.storyId)
             setSelectedStory(story)
+            setSelectedStoryId(currentView.storyId)
         } catch (e) {
             console.error('Failed to fetch story detail', e)
         }
-    }, [selectedStoryId])
+    }, [currentView])
 
     useEffect(() => {
         initWallet().then(() => {
@@ -230,12 +330,31 @@ export function App() {
         refreshSelectedStory()
     }, [refreshSelectedStory])
 
+    const openStory = (storyId: number) => {
+        setViewStack(prev => [...prev, { type: 'story', storyId }])
+    }
+
+    const openUpdate = (updateIndex: number) => {
+        if (!currentView) return
+        setViewStack(prev => [...prev, { type: 'update', storyId: currentView.storyId, updateIndex }])
+    }
+
+    const goBack = () => {
+        setViewStack(prev => prev.slice(0, -1))
+    }
+
+    const closeAll = () => {
+        setViewStack([])
+        setSelectedStoryId(null)
+        setSelectedStory(null)
+    }
+
     const handleVote = async (upvote: boolean) => {
         if (!accountId) return alert('Please connect your wallet first!')
-        if (selectedStoryId === null) return
+        if (!currentView) return
         try {
             setIsVoting(true)
-            await voteStory(selectedStoryId, upvote)
+            await voteStory(currentView.storyId, upvote)
             await refreshSelectedStory()
             await refreshPage()
         } catch (e) {
@@ -246,11 +365,35 @@ export function App() {
     }
 
     const handleSettleStory = async () => {
-        if (selectedStoryId === null) return
+        if (!currentView) return
         try {
-            await judgeStory(selectedStoryId)
+            await judgeStory(currentView.storyId)
             await refreshSelectedStory()
             await refreshPage()
+        } catch (e) {
+            console.error('Settle attempt failed', e)
+        }
+    }
+
+    const handleVoteUpdate = async (upvote: boolean) => {
+        if (!accountId) return alert('Please connect your wallet first!')
+        if (!currentView || currentView.type !== 'update') return
+        try {
+            setIsVoting(true)
+            await voteUpdate(currentView.storyId, currentView.updateIndex, upvote)
+            await refreshSelectedStory()
+        } catch (e) {
+            console.error('Vote failed', e)
+        } finally {
+            setIsVoting(false)
+        }
+    }
+
+    const handleSettleUpdate = async () => {
+        if (!currentView || currentView.type !== 'update') return
+        try {
+            await judgeUpdate(currentView.storyId, currentView.updateIndex)
+            await refreshSelectedStory()
         } catch (e) {
             console.error('Settle attempt failed', e)
         }
@@ -301,19 +444,33 @@ export function App() {
                 ) : (
                     <div className="story-grid">
                         {stories.map(story => (
-                            <StoryCard key={story.story_id} story={story} onOpen={setSelectedStoryId} />
+                            <StoryCard key={story.story_id} story={story} onOpen={openStory} />
                         ))}
                     </div>
                 )}
             </main>
 
-            {selectedStory && (
+            {currentView?.type === 'story' && selectedStory && (
                 <StoryDetail
                     story={selectedStory}
                     isVoting={isVoting}
                     onVote={handleVote}
                     onSettle={handleSettleStory}
-                    onClose={() => { setSelectedStoryId(null); setSelectedStory(null) }}
+                    onOpenUpdate={openUpdate}
+                    onBack={viewStack.length > 1 ? goBack : null}
+                    onClose={closeAll}
+                />
+            )}
+
+            {currentView?.type === 'update' && selectedStory && (
+                <UpdateDetail
+                    story={selectedStory}
+                    updateIndex={currentView.updateIndex}
+                    isVoting={isVoting}
+                    onVote={handleVoteUpdate}
+                    onSettle={handleSettleUpdate}
+                    onBack={goBack}
+                    onClose={closeAll}
                 />
             )}
         </div>

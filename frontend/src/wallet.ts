@@ -56,6 +56,14 @@ export async function judgeStory(storyId: number) {
     return await changeCall('jje_story', { story_id: storyId })
 }
 
+export async function voteUpdate(storyId: number, updateIndex: number, voteTrue: boolean) {
+    return await changeCall('vote_update', { story_id: storyId, update_index: updateIndex, vote_true: voteTrue })
+}
+
+export async function judgeUpdate(storyId: number, updateIndex: number) {
+    return await changeCall('jje_update', { story_id: storyId, update_index: updateIndex })
+}
+
 export async function createStory(description: string, fileLink: string) {
     return await changeCall(
         'ft_transfer_call',
