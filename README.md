@@ -1,3 +1,4 @@
+![nearnewsAdmin.png](./docs/nearnewsAdmin.png)
 
 # NEARNews
 NEARNews was created from the need in the modern era of trust. In modern day, the internet is most people's only way to learn about news happening close and far to them, even while misinformation and censorship is rampant. Centralized news media and Web2 social platforms suffer from editorial bias, algorithmic manipulation, and a lack of accountability for publishing false information.
