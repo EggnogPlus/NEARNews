@@ -395,7 +395,7 @@ function PostModal({ onClose, onBack, story, onSubmit }: PostModalProps) {
 }
 
 function AppInner() {
-    const { showToast } = useToast()
+    const { showToast, updateToast } = useToast()
     const [accountId, setAccountId] = useState<string | null>(null)
     const [loading, setLoading] = useState<boolean>(true)
 
@@ -528,14 +528,16 @@ function AppInner() {
     const handleVote = async (upvote: boolean) => {
         if (!accountId) return showToast('Please connect your wallet first!', 'info')
         if (!currentView) return
+        const toastId = showToast(upvote ? 'Submitting upvote…' : 'Submitting downvote…', 'pending')
         try {
             setIsVoting(true)
             await voteStory(currentView.storyId, upvote)
             await refreshSelectedStory()
             await refreshPage()
+            updateToast(toastId, 'Vote recorded!', 'success')
         } catch (e) {
             console.error('Vote failed', e)
-            showToast(extractErrorMessage(e), 'error')
+            updateToast(toastId, extractErrorMessage(e), 'error')
         } finally {
             setIsVoting(false)
         }
@@ -543,26 +545,30 @@ function AppInner() {
 
     const handleSettleStory = async () => {
         if (!currentView) return
+        const toastId = showToast('Judging story…', 'pending')
         try {
             await judgeStory(currentView.storyId)
             await refreshSelectedStory()
             await refreshPage()
+            updateToast(toastId, 'Story judged!', 'success')
         } catch (e) {
             console.error('Settle attempt failed', e)
-            showToast(extractErrorMessage(e), 'error')
+            updateToast(toastId, extractErrorMessage(e), 'error')
         }
     }
 
     const handleVoteUpdate = async (upvote: boolean) => {
         if (!accountId) return showToast('Please connect your wallet first!', 'info')
         if (!currentView || currentView.type !== 'update') return
+        const toastId = showToast(upvote ? 'Submitting upvote…' : 'Submitting downvote…', 'pending')
         try {
             setIsVoting(true)
             await voteUpdate(currentView.storyId, currentView.updateIndex, upvote)
             await refreshSelectedStory()
+            updateToast(toastId, 'Vote recorded!', 'success')
         } catch (e) {
             console.error('Vote failed', e)
-            showToast(extractErrorMessage(e), 'error')
+            updateToast(toastId, extractErrorMessage(e), 'error')
         } finally {
             setIsVoting(false)
         }
@@ -570,12 +576,14 @@ function AppInner() {
 
     const handleSettleUpdate = async () => {
         if (!currentView || currentView.type !== 'update') return
+        const toastId = showToast('Judging update…', 'pending')
         try {
             await judgeUpdate(currentView.storyId, currentView.updateIndex)
             await refreshSelectedStory()
+            updateToast(toastId, 'Update judged!', 'success')
         } catch (e) {
             console.error('Settle attempt failed', e)
-            showToast(extractErrorMessage(e), 'error')
+            updateToast(toastId, extractErrorMessage(e), 'error')
         }
     }
 
@@ -585,6 +593,11 @@ function AppInner() {
             return
         }
 
+        const toastId = showToast(
+            data.type === 'story' ? 'Submitting story…' : 'Submitting update…',
+            'pending'
+        )
+
         try {
             if (data.type === 'story') {
                 await createStory(data.description, data.fileLink)
@@ -592,7 +605,7 @@ function AppInner() {
                 await createUpdate(data.storyId, data.description, data.fileLink)
             }
 
-            showToast(data.type === 'story' ? 'Story submitted!' : 'Update submitted!', 'success')
+            updateToast(toastId, data.type === 'story' ? 'Story submitted!' : 'Update submitted!', 'success')
 
             // Refresh the UI to show the new content
             await refreshPage()
@@ -601,21 +614,22 @@ function AppInner() {
             }
         } catch (e) {
             console.error('Submission failed', e)
-            showToast(extractErrorMessage(e), 'error')
+            updateToast(toastId, extractErrorMessage(e), 'error')
             throw e
         }
     }
 
     const handleAdminExpiration = async () => {
         if (!expInput || isSubmittingAdmin) return
+        const toastId = showToast('Updating expiration…', 'pending')
         try {
             setIsSubmittingAdmin(true)
             await setExpirationTime(Number(expInput))
-            showToast('Expiration updated successfully!', 'success')
+            updateToast(toastId, 'Expiration updated successfully!', 'success')
             setExpInput('')
         } catch (err) {
             console.error('Failed to set expiration:', err)
-            showToast(extractErrorMessage(err), 'error')
+            updateToast(toastId, extractErrorMessage(err), 'error')
         } finally {
             setIsSubmittingAdmin(false)
         }
@@ -623,14 +637,15 @@ function AppInner() {
 
     const handleAdminStake = async () => {
         if (!stakeInput || isSubmittingAdmin) return
+        const toastId = showToast('Updating stake requirement…', 'pending')
         try {
             setIsSubmittingAdmin(true)
             await setStakeAmount(Number(stakeInput))
-            showToast('Stake requirement updated successfully!', 'success')
+            updateToast(toastId, 'Stake requirement updated successfully!', 'success')
             setStakeInput('')
         } catch (err) {
             console.error('Failed to set stake:', err)
-            showToast(extractErrorMessage(err), 'error')
+            updateToast(toastId, extractErrorMessage(err), 'error')
         } finally {
             setIsSubmittingAdmin(false)
         }
