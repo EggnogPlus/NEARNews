@@ -64,7 +64,7 @@ function StoryTimeline({ story }: { story: Story }) {
     return (
         <div className="timeline-row">
             <div className="timeline-track">
-                {overflow > 0 && <span className="timeline-overflow">+{overflow}</span>}
+                {overflow > 0 && <span className="timeline-overflow">+{overflow-1}</span>}
                 {visibleDots.map((status, idx) => (
                     <div className="timeline-segment" key={idx}>
                         <div className={`timeline-dot ${statusDotColor(status)}`} />

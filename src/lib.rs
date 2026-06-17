@@ -34,7 +34,7 @@ near contract call-function as-transaction nnftoken.obarclay.testnet ft_transfer
 near contract call-function as-transaction nnftoken.obarclay.testnet ft_transfer_call \
   json-args '{
     "receiver_id": "nearnews.obarclay.testnet",
-    "amount": "10",
+    "amount": "10000000",
     "msg": "create_update:0|My update description|https://example.com/update.png"
   }' \
   prepaid-gas '100.0 Tgas' \
@@ -223,6 +223,10 @@ impl Story {
             "This timeline has expired! Interactive window is closed."
         );
     }
+
+    pub fn assert_rejected(&self) -> bool {
+        self.status == PostStatus::Rejected
+    }
 }
 //endregion
 
@@ -319,7 +323,7 @@ impl NEARNewsContract {
         let story = self.stories.get_mut(&story_id)
             .expect("Story layout target not found matching that ID");
 
-        story.assert_active(self.expiration.0);
+        assert!(!story.assert_rejected(), "Story is deemed False. Cannot Update it");
 
         let new_update = StoryUpdate {
             user_id: caller,
