@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from 'react'
 import './App.css'
+import { useToast, extractErrorMessage, ToastProvider } from './Toast'
 import {
     initWallet,
     isSignedIn,
@@ -273,6 +274,7 @@ interface PostModalProps {
 }
 
 function PostModal({ onClose, onBack, story, onSubmit }: PostModalProps) {
+    const { showToast } = useToast()
     // If a story is provided, it's strictly an update for that story.
     const [isStory, setIsStory] = useState<boolean>(!story)
     const [storyIdInput, setStoryIdInput] = useState<string>(story ? story.story_id.toString() : '')
@@ -282,11 +284,11 @@ function PostModal({ onClose, onBack, story, onSubmit }: PostModalProps) {
 
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault()
-        if (!description.trim()) return alert('Description is required!')
+        if (!description.trim()) return showToast('Description is required!', 'info')
 
         const targetStoryId = !isStory ? parseInt(storyIdInput, 10) : undefined
         if (!isStory && isNaN(targetStoryId!)) {
-            return alert('Please enter a valid Story ID!')
+            return showToast('Please enter a valid Story ID!', 'info')
         }
 
         try {
@@ -341,7 +343,7 @@ function PostModal({ onClose, onBack, story, onSubmit }: PostModalProps) {
                     {/* Ask for Story ID if user toggled to Update on an open/unbounded modal */}
                     {!isStory && !story && (
                         <div style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}>
-                            <label style={{ fontWeight: 'bold', fontSize: '0.9rem' }}>Target Story ID</label>
+                            <label className="form-label">Target Story ID</label>
                             <input
                                 type="number"
                                 className="input-field"
@@ -354,7 +356,7 @@ function PostModal({ onClose, onBack, story, onSubmit }: PostModalProps) {
                     )}
 
                     <div style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}>
-                        <label style={{ fontWeight: 'bold', fontSize: '0.9rem' }}>Description</label>
+                        <label className="form-label">Description</label>
                         <textarea
                             className="input-field"
                             style={{ minHeight: '100px', resize: 'vertical' }}
@@ -366,7 +368,7 @@ function PostModal({ onClose, onBack, story, onSubmit }: PostModalProps) {
                     </div>
 
                     <div style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}>
-                        <label style={{ fontWeight: 'bold', fontSize: '0.9rem' }}>Attached File Link (Optional)</label>
+                        <label className="form-label">Attached File Link (Optional)</label>
                         <input
                             type="url"
                             className="input-field"
@@ -392,7 +394,8 @@ function PostModal({ onClose, onBack, story, onSubmit }: PostModalProps) {
     )
 }
 
-export function App() {
+function AppInner() {
+    const { showToast } = useToast()
     const [accountId, setAccountId] = useState<string | null>(null)
     const [loading, setLoading] = useState<boolean>(true)
 
@@ -523,7 +526,7 @@ export function App() {
     }
 
     const handleVote = async (upvote: boolean) => {
-        if (!accountId) return alert('Please connect your wallet first!')
+        if (!accountId) return showToast('Please connect your wallet first!', 'info')
         if (!currentView) return
         try {
             setIsVoting(true)
@@ -532,6 +535,7 @@ export function App() {
             await refreshPage()
         } catch (e) {
             console.error('Vote failed', e)
+            showToast(extractErrorMessage(e), 'error')
         } finally {
             setIsVoting(false)
         }
@@ -545,11 +549,12 @@ export function App() {
             await refreshPage()
         } catch (e) {
             console.error('Settle attempt failed', e)
+            showToast(extractErrorMessage(e), 'error')
         }
     }
 
     const handleVoteUpdate = async (upvote: boolean) => {
-        if (!accountId) return alert('Please connect your wallet first!')
+        if (!accountId) return showToast('Please connect your wallet first!', 'info')
         if (!currentView || currentView.type !== 'update') return
         try {
             setIsVoting(true)
@@ -557,6 +562,7 @@ export function App() {
             await refreshSelectedStory()
         } catch (e) {
             console.error('Vote failed', e)
+            showToast(extractErrorMessage(e), 'error')
         } finally {
             setIsVoting(false)
         }
@@ -569,12 +575,13 @@ export function App() {
             await refreshSelectedStory()
         } catch (e) {
             console.error('Settle attempt failed', e)
+            showToast(extractErrorMessage(e), 'error')
         }
     }
 
     const handleSubmitPost = async (data: { type: 'story' | 'update'; storyId?: number; description: string; fileLink: string }) => {
         if (!accountId) {
-            alert('Please connect your wallet first!')
+            showToast('Please connect your wallet first!', 'info')
             return
         }
 
@@ -585,6 +592,8 @@ export function App() {
                 await createUpdate(data.storyId, data.description, data.fileLink)
             }
 
+            showToast(data.type === 'story' ? 'Story submitted!' : 'Update submitted!', 'success')
+
             // Refresh the UI to show the new content
             await refreshPage()
             if (selectedStoryId !== null) {
@@ -592,7 +601,8 @@ export function App() {
             }
         } catch (e) {
             console.error('Submission failed', e)
-            alert('Transaction failed. Check the console for details.')
+            showToast(extractErrorMessage(e), 'error')
+            throw e
         }
     }
 
@@ -601,10 +611,11 @@ export function App() {
         try {
             setIsSubmittingAdmin(true)
             await setExpirationTime(Number(expInput))
-            alert('Expiration updated successfully!')
+            showToast('Expiration updated successfully!', 'success')
             setExpInput('')
         } catch (err) {
             console.error('Failed to set expiration:', err)
+            showToast(extractErrorMessage(err), 'error')
         } finally {
             setIsSubmittingAdmin(false)
         }
@@ -615,10 +626,11 @@ export function App() {
         try {
             setIsSubmittingAdmin(true)
             await setStakeAmount(Number(stakeInput))
-            alert('Stake requirement updated successfully!')
+            showToast('Stake requirement updated successfully!', 'success')
             setStakeInput('')
         } catch (err) {
             console.error('Failed to set stake:', err)
+            showToast(extractErrorMessage(err), 'error')
         } finally {
             setIsSubmittingAdmin(false)
         }
@@ -756,5 +768,15 @@ export function App() {
                 />
             )}
         </div>
+    )
+}
+
+// Wrap in ToastProvider here so main.tsx doesn't need to change —
+// `App` is still the single exported entry point, just with toasts available inside.
+export function App() {
+    return (
+        <ToastProvider>
+            <AppInner />
+        </ToastProvider>
     )
 }
